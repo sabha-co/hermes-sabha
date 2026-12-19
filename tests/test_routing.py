@@ -1,4 +1,4 @@
-from routing import Route, inbound_route, is_from_self, message_text, thread_context
+from routing import Route, inbound_route, is_from_self, is_message_to_answer, message_text, thread_context
 
 
 def event(channel_type="Open", members=12, thread=None, message_id=10, channel_id=5):
@@ -30,6 +30,13 @@ def test_dms_never_thread_and_a_group_dm_is_a_group():
 def test_forum_post_without_a_parent_message_stays_flat():
     thread = {"id": 7, "parent_message_id": None, "parent_channel_id": 3}
     assert inbound_route(event("Post", thread=thread, channel_id=7), reply_in_thread=True) == Route("7", "channel", None)
+
+
+def test_a_new_message_or_an_edit_that_names_the_app_is_answered_not_any_other_edit():
+    assert is_message_to_answer(event())
+    assert is_message_to_answer({**event(), "event": "message_updated", "reason": "mention"})
+    assert not is_message_to_answer({**event(), "event": "message_updated", "reason": "read_messages"})
+    assert not is_message_to_answer({**event(), "event": "message_deleted", "reason": "mention"})
 
 
 def test_own_messages_and_text():

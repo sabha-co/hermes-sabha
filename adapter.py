@@ -199,7 +199,7 @@ class SabhaAdapter(BasePlatformAdapter):
             return await self._on_command(event)
         if event.get("event") == "block_actions":
             return await self._on_click(event)
-        if event.get("event") != "message_created" or routing.is_from_self(event, self._app_user_id):
+        if not routing.is_message_to_answer(event) or routing.is_from_self(event, self._app_user_id):
             return
         message, user, channel = event.get("message") or {}, event.get("user") or {}, event.get("channel") or {}
         message_id = str(message.get("id", ""))

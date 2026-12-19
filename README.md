@@ -68,8 +68,9 @@ platforms:
 ## How it behaves
 
 - **Who it hears.** Sabha sends an app a channel message only when it's mentioned. In a DM, or a
-  thread the app is in, it gets every message. It never hears its own messages, and hears another
-  app only when that app mentions it by name.
+  thread the app is in, it gets every message. An edit that adds its name counts as a mention, unless
+  it already answered that message. It never hears its own messages, and hears another app only when
+  that app mentions it by name.
 - **Threads.** A channel mention is answered in a thread on that message, and the thread is its own
   Hermes session. Follow-ups in the thread need no mention. DMs never thread.
 - **Formatting.** The agent writes Markdown, which is rendered to the rich text Sabha stores. Raw

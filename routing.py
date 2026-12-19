@@ -35,6 +35,12 @@ def inbound_route(event: dict[str, Any], *, reply_in_thread: bool) -> Route:
     return Route(channel_id, "channel", None)
 
 
+def is_message_to_answer(event: dict[str, Any]) -> bool:
+    """A new message, or an edit that adds the app's name, which Sabha sends with reason ``mention``."""
+    kind = event.get("event")
+    return kind == "message_created" or (kind == "message_updated" and event.get("reason") == "mention")
+
+
 def is_from_self(event: dict[str, Any], app_user_id: Optional[str]) -> bool:
     return bool(app_user_id) and str((event.get("user") or {}).get("id")) == str(app_user_id)
 
