@@ -102,8 +102,10 @@ platforms:
   `hermes cron` process.
 
 Messages sent while the socket is down, or while the gateway restarts, are replayed when it
-reconnects, each once. Sabha keeps the last 5 minutes or 100 events, so a longer outage loses the
-oldest. The plugin keeps its place in `~/.hermes/plugin-data/sabha-platform/replay.json`.
+reconnects, each once. The plugin subscribes naming the last message it handled, and Sabha sends
+everything after it from the last 3 days, so a laptop shut for the weekend catches up on Monday;
+commands and clicks replay only from the last 5 minutes. The plugin keeps its place in
+`~/.hermes/plugin-data/sabha-platform/replay.json`.
 
 ## Not yet
 

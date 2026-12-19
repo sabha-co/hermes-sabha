@@ -1,7 +1,11 @@
 """Where to resume Sabha's event stream after a reconnect or a gateway restart.
 
-Sabha's socket is AnyCable, which keeps a short history of each stream (100 events or 5 minutes
-by default). Every event carries its stream's ``epoch`` and ``offset``; after subscribing, a
+Sabha keeps each app's message, reaction and person events for 3 days. Subscribing with ``after``,
+the id of the last one handled, gets everything after it, and anything older that never reached
+the app; a laptop shut for the weekend is whole on Monday.
+
+Sabha's socket is also AnyCable, which keeps a short history of each stream (100 events or 5
+minutes by default), commands and clicks included. Every event carries its stream's ``epoch`` and ``offset``; after subscribing, a
 ``history`` request asks for everything after the last handled offset, or, for a stream with none
 yet, since a time. A position advances only once Hermes has taken the event, so a replay starts
 right after it and nothing is handled twice.
@@ -30,6 +34,7 @@ class Replay:
         self._path, self._server, self._clock = path, server, clock
         self._positions: dict[str, dict[str, Any]] = {}
         self._since: Optional[int] = None
+        self._last_event_id: Optional[str] = None
         self._warned = False
         self._load()
 
@@ -42,17 +47,26 @@ class Replay:
             request["since"] = self._since
         return request
 
+    def after(self) -> Optional[str]:
+        """The id of the last kept event handled, for the subscription's ``after``."""
+        return self._last_event_id
+
     def subscribed(self) -> None:
         """A later reconnect asks from here for streams with no position yet."""
         self._since = int(self._clock()) - OVERLAP_SECONDS
         self._save()
 
-    def handled(self, stream_id: Any, epoch: Any, offset: Any) -> None:
-        if not (isinstance(stream_id, str) and isinstance(epoch, str) and isinstance(offset, int)):
-            return
-        known = self._positions.get(stream_id)
-        if known is None or known["epoch"] != epoch or offset > known["offset"]:
-            self._positions[stream_id] = {"epoch": epoch, "offset": offset}
+    def handled(self, stream_id: Any, epoch: Any, offset: Any, event_id: Optional[str] = None) -> None:
+        """``event_id`` is set for an event Sabha keeps for the app, never for a command or click."""
+        changed = False
+        if event_id and event_id != self._last_event_id:
+            self._last_event_id, changed = event_id, True
+        if isinstance(stream_id, str) and isinstance(epoch, str) and isinstance(offset, int):
+            known = self._positions.get(stream_id)
+            if known is None or known["epoch"] != epoch or offset > known["offset"]:
+                self._positions[stream_id] = {"epoch": epoch, "offset": offset}
+                changed = True
+        if changed:
             self._save()
 
     def forget(self) -> None:
@@ -84,11 +98,15 @@ class Replay:
                                and isinstance(p.get("offset"), int)}
         if isinstance(saved.get("connected_at"), int):
             self._since = saved["connected_at"] - OVERLAP_SECONDS
+        if isinstance(saved.get("last_event_id"), str):
+            self._last_event_id = saved["last_event_id"]
 
     def _save(self) -> None:
         if self._path is None:
             return
         state = {"server": self._server, "positions": self._positions, "connected_at": int(self._clock())}
+        if self._last_event_id:
+            state["last_event_id"] = self._last_event_id
         try:
             tmp = self._path.with_suffix(".tmp")
             tmp.write_text(json.dumps(state))

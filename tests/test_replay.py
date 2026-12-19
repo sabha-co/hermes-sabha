@@ -1,3 +1,6 @@
+import json
+
+from cable import identifier, kept_event_id
 from replay import OVERLAP_SECONDS, Replay
 
 SERVER = "https://chat.example.com/api/v1"
@@ -57,3 +60,15 @@ def test_forgetting_the_positions_lets_a_restarted_stream_count_from_one(tmp_pat
     replay.forget()
     replay.handled("app_events:2", "e1", 1)
     assert Replay(path, SERVER).history()["streams"] == {"app_events:2": {"epoch": "e1", "offset": 1}}
+
+
+def test_a_restarted_gateway_subscribes_after_the_last_kept_event_it_handled_never_a_command(tmp_path):
+    path = tmp_path / "replay.json"
+    first = Replay(path, SERVER)
+    assert identifier(first.after()) == json.dumps({"channel": "AppEventsChannel"})
+    mention = {"event": "message_created", "id": "evt-1", "message": {"id": 5}}
+    command = {"event": "command", "id": "cmd-1"}
+    first.handled("app_events:2", "e1", 1, kept_event_id(mention))
+    first.handled("app_events:2", "e1", 2, kept_event_id(command))
+
+    assert json.loads(identifier(Replay(path, SERVER).after())) == {"channel": "AppEventsChannel", "after": "evt-1"}

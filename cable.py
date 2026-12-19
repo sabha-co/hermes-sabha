@@ -3,8 +3,9 @@
 Sabha's WebSocket is AnyCable speaking the Action Cable JSON protocol. The server greets with
 ``welcome``, pings every few seconds, confirms the subscription, then sends each event as
 ``{"identifier", "message"}``. A ``disconnect`` frame with ``reconnect: false`` means the key was
-refused. The extended protocol stamps each event with its stream position, and a ``history``
-request after subscribing replays what was missed (see ``replay.py``).
+refused. Subscribing with ``after``, the last kept event handled, has Sabha send what the app
+missed in the last 3 days; the extended protocol also stamps each event with its stream position,
+and a ``history`` request replays the last few minutes (see ``replay.py``).
 """
 
 from __future__ import annotations
@@ -24,6 +25,20 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 IDENTIFIER = json.dumps({"channel": "AppEventsChannel"})
+
+# The events Sabha keeps for an app, so a subscription can name one. Commands and clicks aren't kept.
+KEPT_EVENTS = frozenset({"message_created", "message_updated", "message_deleted", "reaction_created",
+                         "reaction_deleted", "user_created", "user_deleted"})
+
+
+def identifier(after: Optional[str] = None) -> str:
+    """The channel's identifier, naming the last kept event handled so Sabha sends everything after it."""
+    return json.dumps({"channel": "AppEventsChannel", "after": after}) if after else IDENTIFIER
+
+
+def kept_event_id(event: dict[str, Any]) -> Optional[str]:
+    event_id = event.get("id")
+    return event_id if event.get("event") in KEPT_EVENTS and isinstance(event_id, str) and event_id else None
 
 # Unanswered for this long and the socket is treated as dead, though TCP may not know yet.
 _SILENCE_TIMEOUT = 20.0
@@ -49,6 +64,7 @@ class EventStream:
         self._session, self._url, self._key = session, socket_url(url), key
         self._on_event, self._on_subscribed, self._replay = on_event, on_subscribed, replay
         self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self._identifier = IDENTIFIER
         self._closing = False
 
     async def run(self) -> None:
@@ -78,7 +94,7 @@ class EventStream:
         if self._ws is None or self._ws.closed:
             raise ConnectionError("Sabha event stream is not connected")
         data = json.dumps({"action": "answer", "id": event_id, **fields})
-        await self._ws.send_json({"command": "message", "identifier": IDENTIFIER, "data": data})
+        await self._ws.send_json({"command": "message", "identifier": self._identifier, "data": data})
 
     async def close(self) -> None:
         self._closing = True
@@ -88,6 +104,7 @@ class EventStream:
     async def _session_once(self) -> bool:
         subscribed = False
         history = None
+        self._identifier = identifier(self._replay.after() if self._replay else None)
         try:
             self._ws = await self._session.ws_connect(
                 self._url, headers={"Authorization": f"Bearer {self._key}"},
@@ -116,7 +133,7 @@ class EventStream:
                 if kind == "ping":
                     continue
                 if kind == "welcome":
-                    await self._ws.send_json({"command": "subscribe", "identifier": IDENTIFIER})
+                    await self._ws.send_json({"command": "subscribe", "identifier": self._identifier})
                 elif kind == "confirm_subscription":
                     subscribed = True
                     logger.info("Sabha: subscribed to app events")
@@ -124,7 +141,7 @@ class EventStream:
                     if self._replay:
                         self._replay.subscribed()
                     if history:
-                        await self._ws.send_json({"command": "history", "identifier": IDENTIFIER, "history": history})
+                        await self._ws.send_json({"command": "history", "identifier": self._identifier, "history": history})
                     if self._on_subscribed:
                         await self._on_subscribed()
                 elif kind == "confirm_history":
@@ -134,9 +151,9 @@ class EventStream:
                     if history and history.get("streams") and "since" in history:
                         self._replay.forget()
                         history = {"since": history["since"]}
-                        await self._ws.send_json({"command": "history", "identifier": IDENTIFIER, "history": history})
+                        await self._ws.send_json({"command": "history", "identifier": self._identifier, "history": history})
                     else:
-                        logger.warning("Sabha: couldn't replay missed events (history expired, or Sabha restarted)")
+                        logger.info("Sabha: the last few minutes couldn't be replayed; kept events still come")
                 elif kind == "reject_subscription":
                     raise KeyRefused("AppEventsChannel refused the subscription: the key isn't an app's")
                 elif kind == "disconnect":
@@ -150,7 +167,8 @@ class EventStream:
                         logger.exception("Sabha: event handler failed")
                     # Handled, or failed past retrying: either way, a replay shouldn't bring it back.
                     if self._replay:
-                        self._replay.handled(msg.get("stream_id"), msg.get("epoch"), msg.get("offset"))
+                        self._replay.handled(msg.get("stream_id"), msg.get("epoch"), msg.get("offset"),
+                                             kept_event_id(msg["message"]))
             return subscribed
         finally:
             if subscribed and self._replay:

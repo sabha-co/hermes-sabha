@@ -113,7 +113,8 @@ class SabhaAdapter(BasePlatformAdapter):
         self._app_user_id = ""
         self._app_name = ""
         self._status_lines = StatusLines()
-        self._dedup = MessageDeduplicator(ttl_seconds=600)
+        # As long as Sabha keeps an event: a reconnect resends what went to a socket that had died.
+        self._dedup = MessageDeduplicator(ttl_seconds=3 * 24 * 3600)
         self._retry_ids = RetryIds()
         self._cards = cards.Cards()
 
