@@ -59,8 +59,9 @@ _RESPONSE_URL_USES = 5
 # A parent that is gone (404) or can't hold a thread (422): post in the channel instead.
 _THREAD_REFUSALS = {404, 422}
 # Said once, in place of an answer, for a turn a restart cut short. It isn't run again: its tools
-# may already have acted.
-INTERRUPTED_NOTICE = "I was restarted before I could answer this. Ask again if you still need it."
+# may already have acted. Hermes pauses that conversation until the sender sends /discard or /reset,
+# so the notice names those rather than asking them to ask again.
+INTERRUPTED_NOTICE = "I was restarted before I could answer this. Send /discard to carry on without it, or /reset to start over."
 # The response_url of the command being handled, so its first reply goes privately to whoever ran it.
 _command_reply: contextvars.ContextVar[Optional[dict[str, Any]]] = contextvars.ContextVar(
     "sabha_command_reply", default=None)

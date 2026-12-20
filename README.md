@@ -115,8 +115,9 @@ everything after it from the last 3 days, so a laptop shut for the weekend catch
 commands and clicks replay only from the last 5 minutes. A message counts as handled once Hermes
 has finished its turn, not when the turn starts. If the gateway stops mid-turn, the message comes
 back after the restart. Hermes doesn't run that turn again, because its tools may already have acted.
-Instead it posts one line asking the sender to ask again. The plugin keeps its place in
-`~/.hermes/plugin-data/sabha-platform/replay.json`.
+Instead it posts one line saying so. Hermes pauses that conversation until the sender sends
+/discard (carry on without the lost turn) or /reset (start over), and the line names both. The
+plugin keeps its place in `~/.hermes/plugin-data/sabha-platform/replay.json`.
 
 ## Not yet
 
