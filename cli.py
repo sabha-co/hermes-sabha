@@ -136,12 +136,14 @@ async def wait_for_answer(api: Any, token: str, app_id: str, since: str, deadlin
 
 
 async def _answer_to(api: Any, asked: dict, app_id: str) -> Optional[dict]:
-    places = [str(asked["channel_id"])]
-    replies = (await api.message(str(asked["id"]))).get("replies") or {}
-    if replies.get("channel_id"):
-        places.append(str(replies["channel_id"]))
+    """Looks the found message up again: a search hit carries no thread, and its thread appears once the
+    agent replies in one."""
+    message = await api.message(str(asked["id"]))
+    places = [str(message["channel_id"])]
+    if (message.get("replies") or {}).get("channel_id"):
+        places.append(str(message["replies"]["channel_id"]))
     for channel_id in places:
-        later = await api.messages(channel_id, limit=20, after=asked["created_at"])
+        later = await api.messages(channel_id, limit=20, after=message["created_at"])
         mine = [m for m in later if str((m.get("creator") or {}).get("id")) == app_id and m.get("id") != asked["id"]]
         if mine:
             return mine[-1]

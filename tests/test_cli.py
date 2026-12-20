@@ -78,11 +78,12 @@ class Sabha:
         self.now, self.sent_at, self.answered_at, self.in_thread = 0.0, sent_at, answered_at, in_thread
         self.searches = 0
         self.asked = {"id": 50, "channel_id": 5, "creator": {"id": 1}, "created_at": "2026-12-20T10:00:00+00:00"}
+        self.hit = {"id": 50, "channel": {"id": 5, "name": None}, "creator": {"id": 1}, "created_at": self.asked["created_at"]}
         self.answer = {"id": 51, "channel_id": 9 if in_thread else 5, "creator": {"id": 99}}
 
     async def search(self, query, after):
         self.searches += 1
-        return [self.asked] if self.now >= self.sent_at else []
+        return [self.hit] if self.now >= self.sent_at else []
 
     async def message(self, message_id):
         answered = self.answered_at is not None and self.now >= self.answered_at
