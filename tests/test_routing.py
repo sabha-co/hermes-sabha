@@ -1,4 +1,4 @@
-from routing import Route, inbound_route, is_from_self, is_message_to_answer, message_text, thread_context
+from hermes_sabha.routing import Route, inbound_route, is_from_self, is_message_to_answer, message_text, thread_context
 
 
 def event(channel_type="Open", members=12, thread=None, message_id=10, channel_id=5):

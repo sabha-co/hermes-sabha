@@ -1,6 +1,6 @@
 import asyncio
 
-from api import FileTooLarge, SabhaApi, SabhaApiError
+from hermes_sabha.api import FileTooLarge, SabhaApi, SabhaApiError
 import pytest
 
 

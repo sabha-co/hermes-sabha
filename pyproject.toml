@@ -19,4 +19,3 @@ Hermes = "https://github.com/NousResearch/hermes-agent"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]

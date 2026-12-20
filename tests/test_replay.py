@@ -1,7 +1,7 @@
 import json
 
-from cable import identifier, kept_event_id
-from replay import OVERLAP_SECONDS, Replay
+from hermes_sabha.cable import identifier, kept_event_id
+from hermes_sabha.replay import OVERLAP_SECONDS, Replay
 
 SERVER = "https://chat.example.com/api/v1"
 
@@ -119,7 +119,7 @@ def test_an_event_sent_again_never_moves_after_back(tmp_path):
 
 
 def test_a_turn_that_never_reports_its_end_holds_after_back_only_so_far(monkeypatch):
-    import replay as module
+    from hermes_sabha import replay as module
     monkeypatch.setattr(module, "MAX_OPEN", 2)
     replay = Replay(None, SERVER)
     replay.begin("evt-1")

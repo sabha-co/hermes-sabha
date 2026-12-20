@@ -1,6 +1,6 @@
 import re
 
-from cli import SetupError, restart_command, settings
+from hermes_sabha.cli import SetupError, restart_command, settings
 import pytest
 
 KEY = "sabha_app_" + "0123456789abcdef" * 2

@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Hermes ${{ matrix.hermes }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The floor in plugin.yaml's requires_hermes, the last 0.23, and the newest release.
+        # Move them as requires_hermes and Hermes move.
+        hermes: [v0.23.0, v0.23.6, v1.0.8]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          repository: NousResearch/hermes-agent
+          ref: ${{ matrix.hermes }}
+          path: .hermes
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.14"
+
+      # Hermes from its own lock, as its installer does, then this plugin's dependencies beside it.
+      - run: |
+          uv sync --frozen --directory .hermes
+          uv pip install --python .hermes/.venv -r pyproject.toml --extra dev
+          echo "$GITHUB_WORKSPACE/.hermes/.venv/bin" >> "$GITHUB_PATH"
+
+      # The adapter tests skip without Hermes; here a skip means Hermes didn't load, so it fails.
+      - run: python -m pytest -rs -p no:cacheprovider | tee pytest.log; test "${PIPESTATUS[0]}" -eq 0 && ! grep -qE '[0-9]+ skipped' pytest.log
+        shell: bash
+        env:
+          HERMES_HOME: ${{ runner.temp }}/hermes
+
+      # Hermes's own check that the plugin loads and declares what it registers (from 1.0).
+      - if: startsWith(matrix.hermes, 'v1.')
+        run: hermes plugins validate .
+        env:
+          HERMES_HOME: ${{ runner.temp }}/hermes

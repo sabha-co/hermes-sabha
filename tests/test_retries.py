@@ -1,4 +1,4 @@
-from retries import HOLD_SECONDS, MAX_HELD, RetryIds
+from hermes_sabha.retries import HOLD_SECONDS, MAX_HELD, RetryIds
 
 
 class Clock:

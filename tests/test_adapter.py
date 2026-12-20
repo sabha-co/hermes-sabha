@@ -2,9 +2,7 @@
 several Hermes releases and fails on any skip, so a Hermes change to the hooks it uses shows up there."""
 
 import asyncio
-import importlib.util
 import json
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,12 +11,6 @@ import pytest
 pytest.importorskip("gateway.platforms.base")
 
 from gateway.config import Platform, PlatformConfig  # noqa: E402
-
-ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("hermes_sabha", ROOT / "__init__.py", submodule_search_locations=[str(ROOT)])
-package = importlib.util.module_from_spec(spec)
-sys.modules["hermes_sabha"] = package
-spec.loader.exec_module(package)
 
 from hermes_sabha import adapter as adapter_module  # noqa: E402
 from hermes_sabha.replay import Replay  # noqa: E402

@@ -1,4 +1,4 @@
-from status import DEFAULT, REFRESH_SECONDS, StatusLines
+from hermes_sabha.status import DEFAULT, REFRESH_SECONDS, StatusLines
 
 
 class Clock:

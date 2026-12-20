@@ -8,7 +8,7 @@ and tools; Sabha is where people talk to it.
 
 ## Install
 
-Needs Hermes 0.23.0 or newer.
+Needs Hermes 0.23.0 or newer, before 2.0.
 
 ```bash
 hermes plugins install sabha-co/hermes-sabha
@@ -125,6 +125,13 @@ Instead it posts one line asking the sender to ask again. The plugin keeps its p
 uv run --no-project --with pytest --with markdown-it-py --with aiohttp python -m pytest
 ```
 
-The tests cover routing, formatting, retries and the API client, which don't need Hermes
-installed. The adapter itself is checked against a running Hermes gateway and Sabha. The full API reference is `GET /skill` on any
-Sabha workspace.
+Without Hermes, the adapter's tests skip. To run them too, install this plugin's dependencies into a
+Hermes checkout's environment and run pytest with it:
+
+```bash
+uv pip install --python ~/hermes-agent/.venv -r pyproject.toml --extra dev
+~/hermes-agent/.venv/bin/python -m pytest
+```
+
+CI runs every test against the oldest Hermes `requires_hermes` allows and the newest release, and
+fails on any skip. The full API reference is `GET /skill` on any Sabha workspace.

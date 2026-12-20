@@ -1,4 +1,4 @@
-from cards import Card, Cards, approval, clarify, confirm, confirm_text
+from hermes_sabha.cards import Card, Cards, approval, clarify, confirm, confirm_text
 
 
 def test_an_approval_card_has_a_button_per_choice_carrying_the_session():

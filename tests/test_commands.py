@@ -1,4 +1,4 @@
-from commands import MAX_COMMANDS, command_text, declarations
+from hermes_sabha.commands import MAX_COMMANDS, command_text, declarations
 
 
 def test_sabha_s_own_names_and_repeats_are_skipped_and_the_list_stops_at_sabha_s_cap():

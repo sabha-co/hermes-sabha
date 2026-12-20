@@ -1,4 +1,4 @@
-from markup import strip_mention, to_html
+from hermes_sabha.markup import strip_mention, to_html
 
 
 def test_markdown_renders_and_raw_html_is_escaped():
