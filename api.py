@@ -49,9 +49,15 @@ class SabhaApi:
     async def message(self, message_id: str) -> dict[str, Any]:
         return await self._request("GET", f"/messages/{message_id}")
 
-    async def messages(self, channel_id: str, *, limit: int) -> list[dict[str, Any]]:
-        """A channel's latest messages, newest first."""
-        data = await self._request("GET", f"/channels/{channel_id}/messages", params={"limit": limit})
+    async def messages(self, channel_id: str, *, limit: int, after: Optional[str] = None) -> list[dict[str, Any]]:
+        """A channel's latest messages, newest first; ``after`` (ISO 8601) leaves out older ones."""
+        params = {"limit": limit, **({"after": after} if after else {})}
+        data = await self._request("GET", f"/channels/{channel_id}/messages", params=params)
+        return list(data.get("results") or [])
+
+    async def search(self, query: str, *, after: str) -> list[dict[str, Any]]:
+        """Messages the app can read that match ``query``, sent after ``after`` (ISO 8601), newest first."""
+        data = await self._request("GET", "/search", params={"q": query, "after": after, "limit": 5})
         return list(data.get("results") or [])
 
     async def post_message(self, channel_id: str, html: str, *, parent_message_id: Optional[str] = None,

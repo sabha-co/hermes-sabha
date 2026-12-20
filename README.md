@@ -24,7 +24,10 @@ running it again replaces the values rather than adding to them. It ends by sayi
 the gateway here: `sudo hermes gateway restart --system` when Hermes runs as a system service. Run
 it with no flags to be asked for each one, or use `hermes gateway setup` and pick Sabha.
 
-`hermes status` should then list Sabha under messaging platforms.
+Then run `hermes sabha test`. It checks the saved values, the key's permissions and the WebSocket,
+gives you a word to send the agent in Sabha, and waits for your message and the agent's answer: setup
+is done once that answer comes back. `hermes sabha doctor` runs the same checks without waiting.
+Neither changes anything in Sabha.
 
 ## Create the app in Sabha
 
