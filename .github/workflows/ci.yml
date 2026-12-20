@@ -51,8 +51,12 @@ jobs:
         env:
           HERMES_HOME: ${{ runner.temp }}/hermes
 
-      # Hermes's own check that the plugin loads and declares what it registers (from 1.0).
+      # Hermes's own check that the plugin loads and declares what it registers (from 1.0), on the
+      # committed files an install gets, so it doesn't scan the Hermes checkout above.
       - if: startsWith(matrix.hermes, 'v1.')
-        run: hermes plugins validate .
+        run: |
+          mkdir "$RUNNER_TEMP/plugin"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/plugin"
+          hermes plugins validate "$RUNNER_TEMP/plugin"
         env:
           HERMES_HOME: ${{ runner.temp }}/hermes
