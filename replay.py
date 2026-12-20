@@ -11,7 +11,9 @@ yet, since a time. A position advances only once Hermes has taken the event, so 
 right after it and nothing is handled twice.
 
 Positions are saved with the last moment the app was connected, so a restarted gateway asks for
-what arrived while it was down. Saved state from another Sabha is ignored.
+what arrived while it was down. Saved state from another Sabha, or another app on it, is ignored:
+every app that hears an event gets the same event id, so another app's handled ids would skip events
+this one never answered.
 
 A message Hermes answers is handled only once its turn ends, not when the gateway takes it: Hermes
 runs a turn in the background, and a restart mid-turn would otherwise lose the message. Until then
@@ -41,8 +43,8 @@ BEGUN, DONE, INTERRUPTED = "begun", "done", "interrupted"
 
 
 class Replay:
-    def __init__(self, path: Optional[Path], server: str, clock: Callable[[], float] = time.time):
-        self._path, self._server, self._clock = path, server, clock
+    def __init__(self, path: Optional[Path], server: str, clock: Callable[[], float] = time.time, *, app: str = ""):
+        self._path, self._server, self._app, self._clock = path, server, app, clock
         self._positions: dict[str, dict[str, Any]] = {}
         self._since: Optional[int] = None
         self._last_event_id: Optional[str] = None
@@ -175,7 +177,7 @@ class Replay:
         except (OSError, ValueError) as exc:
             logger.warning("Sabha: ignoring unreadable replay state %s (%s)", self._path, exc)
             return
-        if not isinstance(saved, dict) or saved.get("server") != self._server:
+        if not isinstance(saved, dict) or saved.get("server") != self._server or saved.get("app", "") != self._app:
             return
         positions = saved.get("positions")
         if isinstance(positions, dict):
@@ -196,7 +198,8 @@ class Replay:
     def _save(self) -> None:
         if self._path is None:
             return
-        state = {"server": self._server, "positions": self._positions, "connected_at": int(self._clock())}
+        state = {"server": self._server, "app": self._app, "positions": self._positions,
+                 "connected_at": int(self._clock())}
         if self._last_event_id:
             state["last_event_id"] = self._last_event_id
         if self._open:

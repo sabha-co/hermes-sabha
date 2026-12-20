@@ -172,7 +172,7 @@ class SabhaAdapter(BasePlatformAdapter):
         logger.info("Sabha: connected as %s (%s) in %s", self._app_name, self._app_user_id, workspace)
 
         from .replay import Replay
-        self._replay = Replay(_replay_path(), self._api_url)
+        self._replay = Replay(_replay_path(), self._api_url, app=self._app_user_id)
         self._stream = EventStream(self._session, self._socket_url, self._key, self._on_event,
                                    replay=self._replay)
         self._stream_task = asyncio.create_task(self._run_stream())

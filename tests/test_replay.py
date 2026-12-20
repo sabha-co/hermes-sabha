@@ -39,10 +39,13 @@ def test_a_reconnect_asks_since_it_last_subscribed():
     assert replay.history() == {"streams": {}, "since": int(clock.now) - OVERLAP_SECONDS}
 
 
-def test_saved_state_from_another_sabha_is_ignored(tmp_path):
+def test_saved_state_from_another_sabha_or_another_app_on_it_is_ignored(tmp_path):
     path = tmp_path / "replay.json"
-    Replay(path, SERVER).handled("app_events:2", "e1", 4)
-    assert Replay(path, "https://other.example.com/api/v1").history() is None
+    Replay(path, SERVER, app="7").handled("app_events:2", "e1", 4, "evt-1")
+    assert Replay(path, SERVER, app="7").state("evt-1") == "done"
+    assert Replay(path, "https://other.example.com/api/v1", app="7").history() is None
+    other_app = Replay(path, SERVER, app="8")
+    assert (other_app.history(), other_app.state("evt-1"), other_app.after()) == (None, None, None)
 
 
 def test_an_unwritable_or_unreadable_file_leaves_replay_in_memory(tmp_path):
