@@ -105,7 +105,10 @@ platforms:
 Messages sent while the socket is down, or while the gateway restarts, are replayed when it
 reconnects, each once. The plugin subscribes naming the last message it handled, and Sabha sends
 everything after it from the last 3 days, so a laptop shut for the weekend catches up on Monday;
-commands and clicks replay only from the last 5 minutes. The plugin keeps its place in
+commands and clicks replay only from the last 5 minutes. A message counts as handled once Hermes
+has finished its turn, not when the turn starts. If the gateway stops mid-turn, the message comes
+back after the restart. Hermes doesn't run that turn again, because its tools may already have acted.
+Instead it posts one line asking the sender to ask again. The plugin keeps its place in
 `~/.hermes/plugin-data/sabha-platform/replay.json`.
 
 ## Not yet

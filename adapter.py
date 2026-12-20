@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+import uuid
 from pathlib import Path
 from typing import Any, Optional
 
@@ -32,7 +33,7 @@ from gateway.platforms.base import (
     BasePlatformAdapter, SendResult, cache_audio_from_bytes_async, cache_document_from_bytes_async,
     cache_image_from_bytes_async, cache_video_from_bytes_async, gateway_trust_env,
 )
-from gateway.platforms.event import MessageEvent, MessageType
+from gateway.platforms.event import MessageEvent, MessageType, ProcessingOutcome
 from gateway.platforms.helpers import MessageDeduplicator, cancel_task
 
 from . import cards
@@ -57,6 +58,9 @@ _ENV = {"api_url": "SABHA_API_URL", "websocket_url": "SABHA_WEBSOCKET_URL", "key
 _RESPONSE_URL_USES = 5
 # A parent that is gone (404) or can't hold a thread (422): post in the channel instead.
 _THREAD_REFUSALS = {404, 422}
+# Said once, in place of an answer, for a turn a restart cut short. It isn't run again: its tools
+# may already have acted.
+INTERRUPTED_NOTICE = "I was restarted before I could answer this. Ask again if you still need it."
 # The response_url of the command being handled, so its first reply goes privately to whoever ran it.
 _command_reply: contextvars.ContextVar[Optional[dict[str, Any]]] = contextvars.ContextVar(
     "sabha_command_reply", default=None)
@@ -110,6 +114,8 @@ class SabhaAdapter(BasePlatformAdapter):
         self._api: Any = None
         self._stream: Any = None
         self._stream_task: Optional[asyncio.Task] = None
+        self._replay: Any = None
+        self._interrupted_places: set[tuple[str, Optional[str]]] = set()
         self._app_user_id = ""
         self._app_name = ""
         self._status_lines = StatusLines()
@@ -148,8 +154,9 @@ class SabhaAdapter(BasePlatformAdapter):
         logger.info("Sabha: connected as %s (%s) in %s", self._app_name, self._app_user_id, workspace)
 
         from .replay import Replay
+        self._replay = Replay(_replay_path(), self._api_url)
         self._stream = EventStream(self._session, self._socket_url, self._key, self._on_event,
-                                   replay=Replay(_replay_path(), self._api_url))
+                                   replay=self._replay)
         self._stream_task = asyncio.create_task(self._run_stream())
         await self._declare_commands()
         self._mark_connected()
@@ -205,6 +212,11 @@ class SabhaAdapter(BasePlatformAdapter):
         message_id = str(message.get("id", ""))
         if not message_id or self._dedup.is_duplicate(message_id):
             return
+        from .cable import kept_event_id
+        event_id = kept_event_id(event)
+        turn = self._replay.state(event_id) if self._replay else None
+        if turn == "done":
+            return
 
         route = routing.inbound_route(event, reply_in_thread=self._reply_in_thread)
         text = markup.strip_mention(routing.message_text(event), self._app_name)
@@ -221,10 +233,46 @@ class SabhaAdapter(BasePlatformAdapter):
             chat_id=route.chat_id, chat_name=channel.get("name") or None, chat_type=route.chat_type,
             user_id=str(user.get("id", "")), user_name=user.get("name") or None, thread_id=route.thread_id,
             message_id=message_id, is_bot=user.get("role") == "bot")
+        if turn == "interrupted":
+            return await self._say_interrupted(route, source, event_id)
         context = await self._thread_context(message) if not self._has_session(source) else None
-        await self.handle_message(MessageEvent(
+        inbound = MessageEvent(
             text=text, message_type=kind, source=source, raw_message=event, message_id=message_id,
-            media_urls=media_urls, media_types=media_types, channel_context=context))
+            media_urls=media_urls, media_types=media_types, channel_context=context)
+        if not self._replay:
+            return await self.handle_message(inbound)
+        self._replay.begin(event_id)
+        try:
+            await self.handle_message(inbound)
+        except BaseException:
+            self._replay.finished(event_id)
+            raise
+        self._took(event_id, inbound)
+
+    # The message stays unhandled until its turn ends (on_processing_complete). One the gateway
+    # turned away without starting or queuing a turn has nothing to wait for.
+    def _took(self, event_id: Optional[str], inbound: MessageEvent) -> None:
+        session = self._session_of(inbound)
+        if session is not None and session in getattr(self, "_active_sessions", {}):
+            self._replay.place(event_id, session)
+        else:
+            self._replay.finished(event_id)
+
+    def _session_of(self, event: MessageEvent) -> Optional[str]:
+        key_of = getattr(self, "_event_session_key", None)
+        try:
+            return key_of(event) if callable(key_of) else None
+        except Exception:
+            return None
+
+    async def _say_interrupted(self, route: routing.Route, source: Any, event_id: Optional[str]) -> None:
+        logger.warning("Sabha: a restart cut short the turn for event %s; asking its sender to ask again", event_id)
+        place = (route.chat_id, route.thread_id)
+        if self._sender_refused(source) or place in self._interrupted_places:
+            return
+        self._interrupted_places.add(place)
+        client_message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"sabha:{self._app_user_id}:{event_id}:interrupted"))
+        await self._post(route.chat_id, markup.to_html(INTERRUPTED_NOTICE), route.thread_id, client_message_id)
 
     # Mentioned in a thread it hasn't been in, the app would otherwise see only the mention. Loaded
     # once, for a session's first turn, as Hermes's Slack adapter does; later turns have the history.
@@ -624,14 +672,28 @@ class SabhaAdapter(BasePlatformAdapter):
                 logger.debug("Sabha: couldn't clear the status in %s (%s)", channel_id, exc)
 
     async def on_processing_start(self, event: MessageEvent) -> None:
-        if self._sender_refused(event):
+        if self._replay:
+            event._sabha_sequence = self._replay.sequence()
+        # The gateway runs this hook, and starts typing, before its allowlist, so without asking first
+        # a sender it's about to turn away would still see a working shell flash up.
+        if self._sender_refused(getattr(event, "source", None)):
             self._status_lines.quiet(str(event.source.chat_id))
 
-    def _sender_refused(self, event: MessageEvent) -> bool:
-        """The gateway runs this hook, and starts typing, before its allowlist, so without asking first
-        a sender it's about to turn away would still see a working shell flash up."""
+    async def on_processing_complete(self, event: MessageEvent, outcome: ProcessingOutcome) -> None:
+        """However the turn ended, its messages are handled: a failure or a /stop has been answered."""
+        await super().on_processing_complete(event, outcome)
+        if not self._replay:
+            return
+        from .cable import kept_event_id
+        sequence, session = getattr(event, "_sabha_sequence", None), self._session_of(event)
+        if sequence is None or session is None:
+            raw = event.raw_message
+            self._replay.finished(kept_event_id(raw) if isinstance(raw, dict) else None)
+        else:
+            self._replay.finished_through(session, sequence)
+
+    def _sender_refused(self, source: Any) -> bool:
         check = getattr(self, "_is_sender_authorized", None)
-        source = getattr(event, "source", None)
         if not callable(check) or source is None:
             return False
         return check(source.user_id, source.chat_type, source.chat_id,

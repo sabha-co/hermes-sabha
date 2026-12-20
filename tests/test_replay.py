@@ -72,3 +72,58 @@ def test_a_restarted_gateway_subscribes_after_the_last_kept_event_it_handled_nev
     first.handled("app_events:2", "e1", 2, kept_event_id(command))
 
     assert json.loads(identifier(Replay(path, SERVER).after())) == {"channel": "AppEventsChannel", "after": "evt-1"}
+
+
+def test_a_message_stays_unhandled_until_its_turn_ends_and_a_restart_mid_turn_says_so(tmp_path):
+    path = tmp_path / "replay.json"
+    first = Replay(path, SERVER)
+    first.handled("app_events:2", "e1", 1, "evt-0")
+    first.begin("evt-1")
+    first.place("evt-1", "session-a")
+    first.handled("app_events:2", "e1", 2, "evt-1")
+    first.handled("app_events:2", "e1", 3, "evt-2")  # a reaction, done as it arrives
+    assert first.after() == "evt-0"
+
+    second = Replay(path, SERVER)  # the gateway restarted mid-turn
+    assert second.after() == "evt-0"
+    assert second.state("evt-1") == "interrupted"
+    assert second.state("evt-2") == "done"
+    second.handled("app_events:2", "e1", 2, "evt-1")  # resent; the gateway said so instead of answering
+    assert second.after() == "evt-2"
+
+
+def test_a_turn_ends_the_messages_taken_before_it_started_not_after():
+    replay = Replay(None, SERVER)
+    replay.begin("evt-1")
+    replay.place("evt-1", "session-a")
+    started = replay.sequence()
+    replay.begin("evt-2")  # arrived while the turn ran, so Hermes queued it
+    replay.place("evt-2", "session-a")
+    replay.begin("evt-3")
+    replay.place("evt-3", "session-b")
+
+    replay.finished_through("session-a", started)
+    assert (replay.after(), replay.state("evt-2"), replay.state("evt-3")) == ("evt-1", "begun", "begun")
+    replay.finished_through("session-a", replay.sequence())
+    replay.finished("evt-3")
+    assert replay.after() == "evt-3"
+
+
+def test_an_event_sent_again_never_moves_after_back(tmp_path):
+    path = tmp_path / "replay.json"
+    replay = Replay(path, SERVER)
+    for event_id in ("evt-1", "evt-2", "evt-1"):
+        replay.handled("app_events:2", "e1", 1, event_id)
+    assert (replay.after(), replay.state("evt-1")) == ("evt-2", "done")
+    assert Replay(path, SERVER).state("evt-1") == "done"
+
+
+def test_a_turn_that_never_reports_its_end_holds_after_back_only_so_far(monkeypatch):
+    import replay as module
+    monkeypatch.setattr(module, "MAX_OPEN", 2)
+    replay = Replay(None, SERVER)
+    replay.begin("evt-1")
+    replay.handled("app_events:2", "e1", 2, "evt-2")
+    assert replay.after() is None
+    replay.handled("app_events:2", "e1", 3, "evt-3")
+    assert replay.after() == "evt-3"
