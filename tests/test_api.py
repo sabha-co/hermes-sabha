@@ -1,6 +1,6 @@
 import asyncio
 
-from api import SabhaApi, SabhaApiError
+from api import FileTooLarge, SabhaApi, SabhaApiError
 import pytest
 
 
@@ -84,3 +84,45 @@ def test_a_refused_command_list_names_the_commands_another_app_holds():
     api = SabhaApi(Session(refused, (200, {})), "https://chat.test/api/v1", "key")
     assert asyncio.run(api.declare_commands([{"name": "new"}, {"name": "model"}])) == ["new"]
     assert asyncio.run(api.declare_commands([{"name": "model"}])) == []
+
+
+class Download:
+    """A signed file URL: a declared length, or none, and the body in chunks."""
+
+    def __init__(self, chunks, content_length=None):
+        self.chunks, self.content_length, self.read = chunks, content_length, 0
+        self.content = self
+
+    def raise_for_status(self):
+        pass
+
+    async def iter_chunked(self, size):
+        for chunk in self.chunks:
+            self.read += 1
+            yield chunk
+
+    def get(self, url, **kwargs):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+def test_a_download_stops_at_its_limit_whether_or_not_the_server_says_how_big_it_is():
+    def fetch(response):
+        return asyncio.run(SabhaApi(response, "https://chat.test/api/v1", "key").download("https://files.test/a", max_bytes=10))
+
+    assert fetch(Download([b"12345", b"67890"])) == b"1234567890"
+
+    declared = Download([b"x" * 20], content_length=20)
+    with pytest.raises(FileTooLarge):
+        fetch(declared)
+    assert declared.read == 0
+
+    undeclared = Download([b"x" * 6, b"x" * 6, b"x" * 6])
+    with pytest.raises(FileTooLarge):
+        fetch(undeclared)
+    assert undeclared.read == 2

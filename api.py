@@ -13,6 +13,12 @@ import aiohttp
 logger = logging.getLogger(__name__)
 
 
+class FileTooLarge(ValueError):
+    def __init__(self, size: int, limit: int):
+        super().__init__(f"{size} bytes is over the {limit} byte limit")
+        self.size, self.limit = size, limit
+
+
 class SabhaApiError(Exception):
     def __init__(self, status: int, code: str, message: str, retry_after: Optional[float] = None,
                  payload: Optional[dict[str, Any]] = None):
@@ -112,11 +118,19 @@ class SabhaApi:
                 body = await _json_or_empty(resp)
                 raise SabhaApiError(resp.status, str(body.get("code") or resp.reason), str(body.get("error") or ""))
 
-    async def download(self, url: str) -> bytes:
-        """Fetch an attachment by its signed URL, which carries its own credential."""
+    async def download(self, url: str, *, max_bytes: int) -> bytes:
+        """Fetch an attachment by its signed URL, which carries its own credential, stopping at
+        ``max_bytes`` rather than holding a file of any size in memory."""
         async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=60)) as resp:
             resp.raise_for_status()
-            return await resp.read()
+            if (resp.content_length or 0) > max_bytes:
+                raise FileTooLarge(resp.content_length, max_bytes)
+            data = bytearray()
+            async for chunk in resp.content.iter_chunked(1 << 16):
+                data += chunk
+                if len(data) > max_bytes:
+                    raise FileTooLarge(len(data), max_bytes)
+            return bytes(data)
 
     async def _create(self, channel_id: str, parent_message_id: Optional[str], client_message_id: Optional[str],
                       request: Callable[[dict[str, str]], dict[str, Any]]) -> Posted:

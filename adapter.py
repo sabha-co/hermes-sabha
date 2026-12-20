@@ -31,7 +31,7 @@ from gateway.platforms._shared import (
 )
 from gateway.platforms.base import (
     BasePlatformAdapter, SendResult, cache_audio_from_bytes_async, cache_document_from_bytes_async,
-    cache_image_from_bytes_async, cache_video_from_bytes_async, gateway_trust_env,
+    cache_image_from_bytes_async, cache_image_from_url, cache_video_from_bytes_async, gateway_trust_env,
 )
 from gateway.platforms.event import MessageEvent, MessageType, ProcessingOutcome
 from gateway.platforms.helpers import MessageDeduplicator, cancel_task
@@ -64,9 +64,27 @@ INTERRUPTED_NOTICE = "I was restarted before I could answer this. Ask again if y
 # The response_url of the command being handled, so its first reply goes privately to whoever ran it.
 _command_reply: contextvars.ContextVar[Optional[dict[str, Any]]] = contextvars.ContextVar(
     "sabha_command_reply", default=None)
+# Sabha refuses a file over 50 MB, so a bigger one is turned away before it's read.
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+# Hermes's own cap on a file held in memory (gateway.max_inbound_media_bytes), where this Hermes has one.
+DEFAULT_INBOUND_BYTES = 128 * 1024 * 1024
+
 _MEDIA_TYPES = (("image/", MessageType.PHOTO, cache_image_from_bytes_async, ".png"),
                 ("audio/", MessageType.VOICE, cache_audio_from_bytes_async, ".ogg"),
                 ("video/", MessageType.VIDEO, cache_video_from_bytes_async, ".mp4"))
+
+
+def _inbound_limit() -> int:
+    """The bytes of one incoming file Hermes is set to hold, 0 for no limit."""
+    try:
+        from gateway.platforms.base import get_inbound_media_max_bytes
+    except ImportError:
+        return DEFAULT_INBOUND_BYTES
+    return max(get_inbound_media_max_bytes(), 0)
+
+
+def _megabytes(size: int) -> str:
+    return f"{size / (1024 * 1024):.0f} MB"
 
 
 def _setting(config: Any, name: str, default: str = "") -> str:
@@ -220,7 +238,9 @@ class SabhaAdapter(BasePlatformAdapter):
 
         route = routing.inbound_route(event, reply_in_thread=self._reply_in_thread)
         text = markup.strip_mention(routing.message_text(event), self._app_name)
-        media_urls, media_types = await self._download_attachment(message.get("attachment"))
+        media_urls, media_types, unread = await self._download_attachment(message.get("attachment"))
+        if unread:
+            text = f"{text}\n\n{unread}" if text else unread
         if text.startswith("/"):
             kind = MessageType.COMMAND
         elif media_types:
@@ -326,22 +346,31 @@ class SabhaAdapter(BasePlatformAdapter):
         channel_id = str(event.get("channel_id", ""))
         return channel_id, "dm" if (await self.get_chat_info(channel_id))["type"] == "dm" else "channel", None
 
-    async def _download_attachment(self, attachment: Optional[dict]) -> tuple[list[str], list[str]]:
+    async def _download_attachment(self, attachment: Optional[dict]) -> tuple[list[str], list[str], str]:
+        """The file's cached path and type, or a note for the agent saying why it couldn't be read, so it
+        tells the person rather than answering as if nothing was attached."""
         if not attachment or not attachment.get("url"):
-            return [], []
+            return [], [], ""
+        from .api import FileTooLarge
         mime = attachment.get("content_type") or "application/octet-stream"
         filename = attachment.get("filename") or "attachment"
+        limit = _inbound_limit()
         try:
-            data = await self._api.download(attachment["url"])
+            if limit and int(attachment.get("byte_size") or 0) > limit:
+                raise FileTooLarge(int(attachment["byte_size"]), limit)
+            data = await self._api.download(attachment["url"], max_bytes=limit or MAX_UPLOAD_BYTES)
+        except FileTooLarge as exc:
+            logger.warning("Sabha: attachment %s is too large to read (%s)", filename, exc)
+            return [], [], f"[{filename} is attached but is too large to read ({_megabytes(exc.size)}; the limit is {_megabytes(exc.limit)}).]"
         except Exception as exc:
             logger.warning("Sabha: couldn't download attachment %s (%s)", filename, exc)
-            return [], []
+            return [], [], f"[{filename} is attached but couldn't be downloaded.]"
         cache = next(((fn, ext) for prefix, _, fn, ext in _MEDIA_TYPES if mime.startswith(prefix)), None)
         if cache:
             path = await cache[0](data, Path(filename).suffix or cache[1])
         else:
             path = await cache_document_from_bytes_async(data, filename)
-        return [path], [mime]
+        return [path], [mime], ""
 
     # --- Outbound ---
 
@@ -443,13 +472,23 @@ class SabhaAdapter(BasePlatformAdapter):
 
     async def send_image(self, chat_id: str, image_url: str, caption: Optional[str] = None,
                          reply_to: Optional[str] = None, metadata: _Metadata = None, **kwargs: Any) -> SendResult:
-        return await self.send(chat_id, f"{caption}\n\n{image_url}" if caption else image_url, metadata=metadata)
+        """Uploads the image, so it shows in the channel and outlives its URL. One that can't be fetched
+        (Hermes refuses private addresses) is posted as its link instead."""
+        try:
+            path = await cache_image_from_url(image_url, Path(image_url.split("?")[0]).suffix or ".jpg")
+        except Exception as exc:
+            logger.info("Sabha: posting %s as a link (%s)", image_url, exc)
+            return await self.send(chat_id, f"{caption}\n\n{image_url}" if caption else image_url, metadata=metadata)
+        return await self._send_file(chat_id, path, caption, metadata)
 
     async def _send_file(self, chat_id: str, path: str, caption: Optional[str], metadata: _Metadata,
                          file_name: Optional[str] = None) -> SendResult:
         """A Sabha message holds a body or a file, not both, so a caption goes first on its own."""
         if not Path(path).is_file():
             return SendResult(success=False, error=f"File not found: {path}")
+        if (size := Path(path).stat().st_size) > MAX_UPLOAD_BYTES:
+            return SendResult(success=False, error=f"{Path(path).name} is {_megabytes(size)}; Sabha takes files up to "
+                                                   f"{_megabytes(MAX_UPLOAD_BYTES)}.")
         if caption:
             sent = await self.send(chat_id, caption, metadata=metadata)
             if not sent.success:

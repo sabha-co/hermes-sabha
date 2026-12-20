@@ -80,8 +80,12 @@ platforms:
   the allowlist sees nothing.
 - **Streaming.** With Hermes' streaming on (`streaming.enabled: true` in `config.yaml`; it's off
   by default), answers stream in by editing the reply in place. Otherwise each reply lands whole.
-- **Files.** Attachments people send are downloaded for the agent. Files the agent sends are posted
-  as attachments, with any caption as a message just before.
+- **Files.** Attachments people send are downloaded for the agent, up to Hermes's
+  `gateway.max_inbound_media_bytes` (128 MB unless set). One too large, or that won't download, reaches
+  the agent as a note saying so, so it can tell the person. Files the agent sends are posted as
+  attachments, with any caption as a message just before; Sabha takes up to 50 MB, and a bigger one is
+  refused before it's read. An image the agent links is uploaded, or posted as its link when Hermes
+  won't fetch it (a private address, say).
 - **Commands.** On connect, Hermes declares its commands, so they show in Sabha's `/` menu in
   channels, DMs and threads the app is in. That's the first 25 of the list Hermes gives Slack, minus
   names Sabha keeps (`/help`) or another app already holds. Every command, those included, also
