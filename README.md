@@ -11,12 +11,15 @@ and tools; Sabha is where people talk to it.
 Needs Hermes 0.23.0 or newer, before 2.0.
 
 ```bash
-hermes plugins install sabha-co/hermes-sabha
+hermes plugins install sabha-co/hermes-sabha --force
 hermes plugins enable sabha-platform
 hermes sabha setup --url https://chat.example.com/api/v1 --cable-url wss://chat.example.com/cable \
   --key sabha_app_… --allowed-users 1
 hermes gateway restart
 ```
+
+`--force` is needed because Hermes' install scan blocks plugins from outside its catalog that it
+rates "caution", as it does this one.
 
 Sabha's app page gives these lines with the values filled in: on its **API** tab, pick Hermes under
 **Set up with**. `hermes sabha setup` checks the key with Sabha before it saves anything, and
