@@ -22,7 +22,7 @@ jobs:
       matrix:
         # The floor in plugin.yaml's requires_hermes, the last 0.23, and the newest release.
         # Move them as requires_hermes and Hermes move.
-        hermes: [v0.23.0, v0.23.6, v1.0.8]
+        hermes: [v0.23.0, v0.23.6, v1.1.0]
     steps:
       - uses: actions/checkout@v7
         with:
